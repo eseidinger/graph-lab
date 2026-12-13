@@ -1,33 +1,15 @@
-# Graph Lab auf der Developer Platform bootstrappen
+# Bootstrapping Graph Lab on the Developer Platform
 
-Diese Anleitung setzt eine **bereits installierte Developer Platform** voraus. Sie
-deployt die Graph-Lab-Weboberfläche und die API in ein Projekt und bindet die API
-an eine verwaltete PostgreSQL-Datenbank mit Apache AGE. Neo4j, HugeGraph und die
-lokalen Referenzkonsolen aus `docker/compose.yaml` gehören nicht zu diesem
-Deployment. Die API liefert auch die gebaute Weboberfläche aus. Dafür ist nur
-ein öffentliches Image und eine Service-Komponente nötig.
+This guide assumes an **existing Developer Platform installation**. It deploys the Graph Lab web UI and API into a project and connects the API to a managed PostgreSQL database with Apache AGE. Neo4j, HugeGraph, and the local reference consoles in `docker/compose.yaml` are not part of this deployment. The API also serves the built web UI, so only one public image and one service component are required.
 
-Die maßgeblichen Plattformverträge stehen in der
-[Entwickleranleitung](../../developer-platform/docs/developers/getting-started.md),
-der [Deklarationsreferenz](../../developer-platform/docs/developers/application-spec.md)
-und dem [Store-Workflow](../../developer-platform/docs/operators/data-stores.md).
-Die relativen Links funktionieren, wenn `graph-lab` und `developer-platform`
-nebeneinander ausgecheckt sind.
+The authoritative platform contracts are described in the [developer guide](../../developer-platform/docs/developers/getting-started.md), the [declaration reference](../../developer-platform/docs/developers/application-spec.md), and the [store workflow](../../developer-platform/docs/operators/data-stores.md). The relative links work when `graph-lab` and `developer-platform` are checked out side by side.
 
-## 1. Voraussetzungen
+## 1. Prerequisites
 
-- Projekt-Slug, API-URL und Deployment-Berechtigung vom Plattformteam erhalten.
-  Für Store-Erstellung, Bindung und öffentliche Zugriffsregeln wird eine
-  Projektadministration benötigt.
-- Python 3.12 oder neuer, `devplat`, Docker/Buildx und Schreibzugriff auf eine
-  **öffentlich lesbare** OCI-Registry bereitstellen. Die Plattform unterstützt
-  keine privaten Image-Pull-Credentials.
-- Für CI die OIDC-Token-URL, Client-ID und das einmalig ausgegebene Client-Secret
-  als geschützte Variablen hinterlegen. Für interaktive Arbeit kann stattdessen
-  ein CLI-Profil mit `devplat auth login` verwendet werden.
-- Ein Projekt braucht ausreichend Quota für einen Service und den PostgreSQL-
-  Store. Die API führt beliebige Cypher-Schreibabfragen aus; den öffentlichen
-  Zugriff deshalb nur an vertrauenswürdige Gruppen vergeben.
+- Obtain a project slug, API URL, and deployment permission from the platform team. Project administrator access is required to create and bind stores and configure public access rules.
+- Provide Python 3.12 or newer, `devplat`, Docker/Buildx, and write access to a **publicly readable** OCI registry. The platform does not support private image pull credentials.
+- For CI, configure the OIDC token URL, client ID, and the one-time client secret as protected variables. For interactive work, a CLI profile created with `devplat auth login` can be used instead.
+- The project needs sufficient quota for a service and the PostgreSQL store. The API executes arbitrary Cypher write queries, so grant public access only to trusted groups.
 
 ```bash
 python3 -m pip install --user pipx
@@ -36,39 +18,24 @@ python3 -m pipx install developer-platform-cli
 devplat --help
 ```
 
-In einer neuen Shell `PLATFORM_API_URL` und entweder ein interaktives Profil
-oder `PLATFORM_TOKEN_ENDPOINT`, `PLATFORM_CLIENT_ID` und
-`PLATFORM_CLIENT_SECRET` setzen. Geheimnisse gehören weder in die Deklaration
-noch in Build-Argumente oder das Repository. Mit `devplat auth status` die
-Authentifizierung prüfen. `PLATFORM_ACCESS_TOKEN` ist eine Alternative zu den
-drei Deployment-Credential-Variablen.
+In a new shell, set `PLATFORM_API_URL` and either use an interactive profile or set `PLATFORM_TOKEN_ENDPOINT`, `PLATFORM_CLIENT_ID`, and `PLATFORM_CLIENT_SECRET`. Secrets do not belong in the declaration, build arguments, or the repository. Check authentication with `devplat auth status`. `PLATFORM_ACCESS_TOKEN` is an alternative to the three deployment credential variables.
 
-## 2. Image bauen und veröffentlichen
+## 2. Build and publish the image
 
-Vom Graph-Lab-Repository aus das
-[Plattform-Dockerfile](../docker/platform/Dockerfile) bauen. Es baut API und
-Vite-Weboberfläche und kopiert beide Ergebnisse in ein Node-Image. Fastify
-liefert `/`, die Vite-Assets und `/api/*` über Port 3001 aus. Der Prozess lauscht
-im Container auf allen Interfaces und läuft mit UID/GID `10001` auf dem
-schreibgeschützten Root-Dateisystem der Plattform.
-Die Plattformdeklaration setzt `AGE_LOAD_LIBRARY=false`, weil der verwaltete
-Store AGE bereitstellt und gebundene Nutzer `LOAD 'age'` nicht ausführen dürfen.
-Die lokale Compose-Datenbank verwendet den Standardwert `true`.
+From the Graph Lab repository, build the [platform Dockerfile](../docker/platform/Dockerfile). It builds the API and Vite web UI and copies both outputs into a Node image. Fastify serves `/`, the Vite assets, and `/api/*` on port 3001. The process listens on all interfaces in the container and runs as UID/GID `10001` on the platform's read-only root filesystem.
+
+The platform declaration sets `AGE_LOAD_LIBRARY=false` because the managed store provides AGE and bound users cannot run `LOAD 'age'`. The local Compose database uses the default value `true`.
 
 ```bash
 docker buildx build --platform linux/amd64 \
   -f docker/platform/Dockerfile -t eseidinger/graph-lab:latest --push .
 ```
 
-Gegebenenfalls die Zielarchitektur anpassen. Die Anwendungsdeklaration verweist
-auf `docker.io/eseidinger/graph-lab:latest`. Die Plattform löst das Tag beim
-Deploy auf einen konkreten Digest auf. Ein lokaler Docker-Build allein macht
-das Image für die Plattform noch nicht verfügbar.
+Adjust the target architecture if necessary. The application declaration references `docker.io/eseidinger/graph-lab:latest`. The platform resolves the tag to a specific digest during deployment. A local Docker build alone does not make the image available to the platform.
 
-## 3. AGE-Store und Anwendung binden
+## 3. Bind the AGE store and application
 
-Ein Projektadministrator legt einen benannten PostgreSQL-Store mit `age` an.
-Beispiel `resource.json`:
+A project administrator creates a named PostgreSQL store with `age`. Example `resource.json`:
 
 ```json
 {"name":"graph-data","provider":"postgresql","quota_bytes":1073741824,"extensions":["age"]}
@@ -79,9 +46,7 @@ devplat stores create --project graph-lab --file resource.json
 devplat stores get RESOURCE_UUID --output json
 ```
 
-`RESOURCE_UUID` aus der Create-Antwort übernehmen und warten, bis
-`observed_state` den Wert `active` hat. Dann eine Schreibbindung **nur für die
-Anwendungskomponente** beantragen. Beispiel `binding.json`:
+Take `RESOURCE_UUID` from the create response and wait until `observed_state` is `active`. Then request a read-write binding **only for the application component**. Example `binding.json`:
 
 ```json
 {"resource_id":"RESOURCE_UUID","component":"web","mode":"read-write"}
@@ -91,39 +56,17 @@ Anwendungskomponente** beantragen. Beispiel `binding.json`:
 devplat stores bindings request --project graph-lab --file binding.json
 ```
 
-Die echte Resource-UUID in `binding.json` einsetzen und die aktive Bindungs-UUID
-aus der Antwort bzw. der Store-Ansicht übernehmen. Bei einer projektfremden
-Ressource muss deren Administration die Bindung zusätzlich freigeben. Der
-Plattform-Store injiziert `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`,
-`PGPASSWORD` und `PGSSLMODE` in `web`; Graph Lab nutzt diese Werte bereits über
-`pg`.
+Replace `RESOURCE_UUID` in `binding.json` with the actual resource UUID and obtain the active binding UUID from the response or store view. If the resource belongs to another project, its administrators must also approve the binding. The platform store injects `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, and `PGSSLMODE` into `web`; Graph Lab already uses these values through `pg`.
 
-## 4. Graph-Migration
+## 4. Graph migration
 
-Der lokale Compose-Container legt `graph_lab` über
-[`10-graph-lab.sql`](../docker/infra/age/10-graph-lab.sql) an. Ein neuer
-Plattform-Store enthält diesen Graphen noch nicht. Beim Start führt die API
-[`001-initialize-graph.ts`](../apps/api/src/migrations/001-initialize-graph.ts)
-aus: Sie prüft den Graphkatalog und legt `graph_lab` nur bei Bedarf an. Eine
-Transaktionssperre verhindert konkurrierende Initialisierungen. Schlägt die
-Migration fehl, startet der Service nicht und der Rollout wird nicht bereit.
-Nach dem Deployment lassen sich die AGE-Beispiele aus dem
-[Graph-Tutorial](use-cases/graph-tutorial.md) laden.
+The local Compose container creates `graph_lab` using [`10-graph-lab.sql`](../docker/infra/age/10-graph-lab.sql). A new platform store does not contain this graph yet. On startup, the API runs [`001-initialize-graph.ts`](../apps/api/src/migrations/001-initialize-graph.ts): it checks the graph catalog and creates `graph_lab` only if needed. A transaction lock prevents concurrent initialization. If the migration fails, the service does not start and the rollout does not become ready. After deployment, the AGE examples from the [graph tutorial](use-cases/graph-tutorial.md) can be loaded.
 
-Die Migration kann bei Bedarf mit `npm run build` und anschließend
-`npm run migrate -w @graph-lab/api` separat ausgeführt werden, wenn dieselben
-`PG*`-Variablen oder `DATABASE_URL` gesetzt sind. Im normalen Deployment ist
-dieser manuelle Schritt nicht nötig.
-Direkte Cypher-Schreibzugriffe sind für Experimente geeignet. Für
-wiederherstellbare Produktionsdaten verlangt die Plattform eine maßgebliche
-Quelle und einen AGE-Rebuild; siehe das
-[AGE-Projektionsbeispiel](../../developer-platform/examples/postgresql-graph/README.md).
+If needed, the migration can be run separately with `npm run build` followed by `npm run migrate -w @graph-lab/api`, provided the same `PG*` variables or `DATABASE_URL` are set. This manual step is not necessary in a normal deployment. Direct Cypher writes are suitable for experiments. For recoverable production data, the platform requires an authoritative source and an AGE rebuild; see the [AGE projection example](../../developer-platform/examples/postgresql-graph/README.md).
 
-## 5. Anwendung deklarieren und deployen
+## 5. Declare and deploy the application
 
-`metadata.name` muss dem tatsächlichen Projekt-Slug entsprechen. Die folgende
-Datei ist eine **Vorlage**: Die Bindungs-ID durch den realen Wert ersetzen.
-Bei einem anderen Projekt-Slug auch `--project` in allen Befehlen anpassen.
+`metadata.name` must match the actual project slug. The following file is a **template**: replace the binding ID with the actual value. If using a different project slug, also adjust `--project` in all commands.
 
 ```json
 {
@@ -147,8 +90,7 @@ Bei einem anderen Projekt-Slug auch `--project` in allen Befehlen anpassen.
 }
 ```
 
-Die Bindungs-UUID durch den tatsächlichen Wert ersetzen und die Datei als
-`application.json` speichern. Dann validieren und anwenden:
+Replace the binding UUID with the actual value and save the file as `application.json`. Then validate and apply it:
 
 ```bash
 devplat deploy validate --project graph-lab --file application.json
@@ -156,19 +98,11 @@ devplat deploy apply --project graph-lab --file application.json --wait
 devplat components list --project graph-lab --output json
 ```
 
-`--wait` prüft die dauerhafte Operation und die Workload-Bereitschaft. Der
-Readiness-Pfad `/api/graphs` prüft auch die AGE-Verbindung. Nach dem Rollout
-`/api/graphs` über die Web-URL prüfen; dort
-soll `graph_lab` erscheinen. Bei Fehlern helfen `devplat logs --project
-graph-lab --component api --tail 50 --output json` und die Operationsansicht.
+`--wait` checks the durable operation and workload readiness. The readiness path `/api/graphs` also checks the AGE connection. After rollout, check `/api/graphs` through the web URL; `graph_lab` should appear there. If errors occur, use `devplat logs --project graph-lab --component api --tail 50 --output json` and the operations view to investigate.
 
-## 6. Browserzugriff freigeben
+## 6. Enable browser access
 
-Ein `public`-Service ist zunächst durch die Plattform gesperrt. Ein
-Projektadministrator erstellt eine Gruppe, weist berechtigte Nutzer zu und
-aktiviert eine separate `ApplicationAccessPolicy`. Graph Lab benötigt mindestens
-`GET` für die Weboberfläche und `/api/graphs` sowie `POST` für `/api/query`.
-Beispiel `access-policy.json`:
+A `public` service is initially blocked by the platform. A project administrator creates a group, assigns authorized users, and enables a separate `ApplicationAccessPolicy`. Graph Lab requires at least `GET` for the web UI and `/api/graphs`, and `POST` for `/api/query`. Example `access-policy.json`:
 
 ```json
 {
@@ -199,52 +133,27 @@ devplat access policy apply --project graph-lab --application graph-lab \
   --file access-policy.json --wait
 ```
 
-Die Gruppenmitgliedschaft wird nach der ersten Anmeldung von der
-Projektadministration genehmigt. Eine Deployment-Berechtigung gewährt keinen
-Zugriff auf die Anwendung. Die URL folgt dem Muster
-`https://web-graph-lab.<apps-domain>`. Für Browser-POSTs verlangt die Plattform
-zusätzlich ihren CSRF-Cookie/Header und denselben HTTPS-Origin. Der Graph-Lab-
-Client kopiert den lesbaren Plattform-CSRF-Cookie für Query-POSTs in den
-erforderlichen Header. Nach der Freigabe im Browser die Graphliste und eine
-Abfrage ausführen.
+Project administrators approve group membership after the first login. Deployment permission does not grant access to the application. The URL follows the pattern `https://web-graph-lab.<apps-domain>`. For browser POSTs, the platform also requires its CSRF cookie/header and the same HTTPS origin. The Graph Lab client copies the readable platform CSRF cookie into the required header for query POSTs. Once access is enabled, open the graph list and run a query in the browser.
 
-## Aktualisieren
+## Updating
 
-Ein neues `latest`-Image veröffentlichen und die **vollständige** Deklaration
-mit `devplat deploy apply ... --wait` erneut anwenden. Die Plattform löst das
-Tag dabei erneut auf einen Digest auf.
-Für parallele Bearbeitung die aktuelle Revision mit `devplat deploy get
---project graph-lab` lesen und beim Apply `--if-match REVISION` angeben.
-Rollback einer Anwendung rollt Datenbankänderungen oder Secrets nicht zurück.
+Publish a new `latest` image and apply the **complete** declaration again with `devplat deploy apply ... --wait`. The platform resolves the tag to a digest again. For concurrent editing, read the current revision with `devplat deploy get --project graph-lab` and specify `--if-match REVISION` when applying. Rolling back an application does not roll back database changes or secrets.
 
-## Build und Deployment aus GitHub Actions
+## Build and deployment from GitHub Actions
 
-Der [Build-Workflow](../.github/workflows/build.yml) prüft Pull Requests mit
-`npm ci`, Lint, TypeScript, API- und Web-Unit-Tests, einem Integrationstest
-gegen einen kurzlebigen Apache-AGE-Container, einem Chromium-Browsertest,
-Web/API-Build und Docker-Build. Der Browsertest simuliert API-Antworten und
-prüft die Bedienung der Web-Oberfläche. Nach
-einem Push auf `main` veröffentlicht er das geprüfte Image unter
-`eseidinger/graph-lab:latest` und zusätzlich unter `sha-<commit>`.
-Der [Deployment-Workflow](../.github/workflows/deploy.yml) läuft anschließend
-mit dem GitHub-Environment `production`: Er validiert die vollständige
-[`application.json`](../docker/platform/application.json), vergleicht den von
-der Plattform aufgelösten `latest`-Digest mit dem eben veröffentlichten Image
-und wartet nach dem Apply auf Workload-Readiness. Releases auf `main` werden
-nacheinander ausgeführt, damit sich ihre `latest`-Tags nicht überholen.
+The [build workflow](../.github/workflows/build.yml) checks pull requests with `npm ci`, lint, TypeScript, API and web unit tests, an integration test against a short-lived Apache AGE container, a Chromium browser test, a web/API build, and a Docker build. The browser test mocks API responses and checks the web UI's operation. After a push to `main`, it publishes the tested image as `eseidinger/graph-lab:latest` and also as `sha-<commit>`.
 
-Vor der ersten Ausführung folgende GitHub-Einstellungen setzen:
+The [deployment workflow](../.github/workflows/deploy.yml) then runs in the GitHub environment `production`: it validates the complete [`application.json`](../docker/platform/application.json), compares the `latest` digest resolved by the platform with the image just published, and waits for workload readiness after applying. Releases on `main` run sequentially so their `latest` tags do not overtake one another.
 
-| Ort | Name | Wert |
+Before the first run, configure these GitHub settings:
+
+| Location | Name | Value |
 | --- | --- | --- |
-| Repository Secret | `DOCKERHUB_USERNAME` | Docker-Hub-Nutzer mit Push-Recht auf `eseidinger/graph-lab` |
-| Repository Secret | `DOCKERHUB_TOKEN` | Docker-Hub-Access-Token, kein Kontopasswort |
+| Repository Secret | `DOCKERHUB_USERNAME` | Docker Hub user with push access to `eseidinger/graph-lab` |
+| Repository Secret | `DOCKERHUB_TOKEN` | Docker Hub access token, not an account password |
 | `production` Variable | `PLATFORM_API_URL` | `https://platform.eseidinger.de` |
 | `production` Variable | `PLATFORM_TOKEN_ENDPOINT` | `https://identity.eseidinger.de/realms/platform/protocol/openid-connect/token` |
-| `production` Secret | `PLATFORM_CLIENT_ID` | Client-ID einer Deployment-Credential für `graph-lab` |
-| `production` Secret | `PLATFORM_CLIENT_SECRET` | Deren einmaliges Secret |
+| `production` Secret | `PLATFORM_CLIENT_ID` | Client ID of a deployment credential for `graph-lab` |
+| `production` Secret | `PLATFORM_CLIENT_SECRET` | Its one-time secret |
 
-Die Deployment-Credential muss auf `graph-lab` begrenzt sein; ein persönliches
-CLI-Login aus einer lokalen Shell steht GitHub Actions nicht zur Verfügung.
-Bei einem fehlgeschlagenen CI-Lauf bleiben die zuvor ausgerollte Revision und
-der letzte veröffentlichte Digest über die Plattformdiagnose nachvollziehbar.
+The deployment credential must be restricted to `graph-lab`; a personal CLI login from a local shell is not available to GitHub Actions. If a CI run fails, the previously deployed revision and the last published digest remain traceable through the platform diagnostics.
