@@ -66,14 +66,15 @@ Each use case should explain the question being explored and provide enough deta
 
 Start with the [graph tutorial](docs/use-cases/graph-tutorial.md), which loads the same small social network into Neo4j, Apache AGE, and HugeGraph and compares four query use cases. Add further examples under `docs/use-cases/`.
 
-The following Neo4j demos use public datasets and progress from basic Cypher queries to more advanced analyses. The [Neo4j graph analysis overview](docs/use-cases/neo4j-analysis-overview.md) compares their basic, intermediate, and advanced exercises.
+The following Neo4j demos use public datasets and this repository's npm lockfile and progress from basic Cypher queries to more advanced analyses. The [Neo4j graph analysis overview](docs/use-cases/neo4j-analysis-overview.md) compares their basic, intermediate, and advanced exercises.
 
 | Use case | Dataset | Advanced analysis |
 | --- | --- | --- |
 | [Movie recommendations](docs/use-cases/neo4j-movielens-recommendations.md) | MovieLens Latest Small | Jaccard similarity and ranked recommendations |
-| [Communication communities](docs/use-cases/neo4j-email-communities.md) | SNAP email-Eu-core | Louvain community detection and department comparison |
-| [Airport routing](docs/use-cases/neo4j-openflights-routing.md) | OpenFlights | Weighted shortest paths with Dijkstra |
-| [Trust and reputation](docs/use-cases/neo4j-bitcoin-alpha-trust.md) | SNAP Bitcoin Alpha | Time-ordered signed triangles |
+| [Communication communities](docs/use-cases/neo4j-email-communities.md) | SNAP email-Eu-core | Louvain, PageRank, and betweenness centrality |
+| [Airport routing](docs/use-cases/neo4j-openflights-routing.md) | OpenFlights | Dijkstra, connectivity, PageRank, and outage simulation |
+| [Trust and reputation](docs/use-cases/neo4j-bitcoin-alpha-trust.md) | SNAP Bitcoin Alpha | Signed triangles and temporal link prediction |
+| [Dependency impact](docs/use-cases/neo4j-npm-dependency-impact.md) | Graph Lab npm lockfile | Transitive impact and cycle detection |
 
 ## Getting started
 

@@ -78,6 +78,36 @@ ORDER BY priorSign;
 
 Each row reports closure evidence for a prior sign class. Compare its positive share with the dataset-wide positive base rate (about 93%). This is a retrospective count over observed closures, and overlapping motifs can contain the same closing rating. To evaluate prediction, split by time and count outcomes per closing rating.
 
+## Advanced · Evaluate link prediction on later ratings
+
+Rank previously unconnected ordered pairs by the number of distinct intermediaries on positive two-hop paths A → B → C. Use only ratings before January 1, 2014 to select and score candidates. Count a hit when A gives C a positive rating during 2014. Both graph traversal and the exclusion of existing A → C ratings use the same cutoff.
+
+```cypher
+WITH datetime('2014-01-01T00:00:00Z').epochSeconds AS cutoff,
+     datetime('2015-01-01T00:00:00Z').epochSeconds AS horizon
+MATCH (a:BAAccount)-[ab:BA_TRUST]->(b:BAAccount)-[bc:BA_TRUST]->(c:BAAccount)
+WHERE a <> b AND b <> c AND a <> c
+  AND ab.score > 0 AND bc.score > 0 AND ab.epoch < cutoff AND bc.epoch < cutoff
+  AND NOT EXISTS { MATCH (a)-[old:BA_TRUST]->(c) WHERE old.epoch < cutoff }
+WITH cutoff, horizon, a, c, count(DISTINCT b) AS sharedIntermediaries
+WITH a, c, sharedIntermediaries,
+     EXISTS {
+       MATCH (a)-[later:BA_TRUST]->(c)
+       WHERE later.score > 0 AND cutoff <= later.epoch AND later.epoch < horizon
+     } AS hit
+ORDER BY sharedIntermediaries DESC, a.id, c.id
+WITH collect(hit) AS orderedHits
+WITH orderedHits, orderedHits[..100] AS topHits
+RETURN size(orderedHits) AS candidates, size(topHits) AS evaluated,
+       size([hit IN topHits WHERE hit]) AS hits,
+       CASE WHEN size(topHits) > 0
+            THEN toFloat(size([hit IN topHits WHERE hit])) / size(topHits) END AS precisionAt100,
+       CASE WHEN size(orderedHits) > 0
+            THEN toFloat(size([hit IN orderedHits WHERE hit])) / size(orderedHits) END AS candidateBaseRate;
+```
+
+Compare precision in the first 100 predictions with the hit rate for all eligible candidates, which is the expected precision of random ranking within that set. A pair without an observed rating during 2014 counts as a miss for this evaluation. That outcome can include pairs that never interacted.
+
 ## Reset this demo
 
 ```cypher

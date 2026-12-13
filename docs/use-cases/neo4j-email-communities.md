@@ -116,6 +116,46 @@ Drop the projection before rebuilding it or after the demo.
 CALL gds.graph.drop('euCommunities');
 ```
 
+## Advanced · Compare in-degree, PageRank, and betweenness
+
+Use a directed projection for these two centrality measures. Keep senders and recipients in their original roles and omit self-loops. The PageRank score increases when a contact receives ties from other highly ranked contacts. Betweenness measures how often a contact lies on shortest directed paths between other contacts. [GDS PageRank](https://neo4j.com/docs/graph-data-science/current/algorithms/page-rank/), [GDS betweenness centrality](https://neo4j.com/docs/graph-data-science/current/algorithms/betweenness-centrality/)
+
+```cypher
+MATCH (a:EUContact)
+OPTIONAL MATCH (a)-[:EU_EMAILED]->(b:EUContact)
+WHERE a <> b
+WITH gds.graph.project('euDirected', a, b) AS graph
+RETURN graph.nodeCount AS contacts, graph.relationshipCount AS ties;
+```
+
+```cypher
+CALL gds.pageRank.stream('euDirected', {maxIterations: 100, dampingFactor: 0.85})
+YIELD nodeId, score
+WITH gds.util.asNode(nodeId) AS n, score
+RETURN n.id AS contact, n.department AS department,
+       COUNT { (n)<-[:EU_EMAILED]-(m) WHERE m <> n } AS senders,
+       round(score, 4) AS pageRank
+ORDER BY score DESC, contact LIMIT 15;
+```
+
+Rerun the query ordered by `senders DESC, contact` and compare the two lists. In this dataset, contact 86 has 153 senders and ranks higher by PageRank than contact 107, who has 168 senders. Inspect the two sets of senders and their scores to see how those connections contribute to the difference.
+
+```cypher
+CALL gds.betweenness.stream('euDirected')
+YIELD nodeId, score
+WITH gds.util.asNode(nodeId) AS n, score
+RETURN n.id AS contact, n.department AS department,
+       COUNT { (n)-[:EU_EMAILED]-(m) WHERE m <> n } AS incidentTies,
+       round(score, 2) AS betweenness
+ORDER BY score DESC, contact LIMIT 15;
+```
+
+Compare the two rankings. PageRank highlights contacts reached by highly ranked senders. Betweenness highlights contacts that connect other parts of the network through short routes. The incident tie count includes both directions when two contacts emailed each other.
+
+```cypher
+CALL gds.graph.drop('euDirected');
+```
+
 ## Reset this demo
 
 ```cypher

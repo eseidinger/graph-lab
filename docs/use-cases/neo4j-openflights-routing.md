@@ -107,11 +107,78 @@ RETURN [n IN airports | coalesce(n.code, n.name)] AS route,
 
 The Dijkstra route can have more legs. Compare the unweighted result's distance with the weighted result, which should be no greater. To see how routes with the same leg count can differ in distance, rerun the previous query with `allShortestPaths` and sort the results by `km`.
 
-Drop the projection before rebuilding it or after the demo.
+## Advanced · Compare weak and strong connectivity
+
+Use the same directed projection for both algorithms. Weakly connected components (WCC) group airports that are connected when route direction is ignored. Strongly connected components (SCC) group airports that can reach one another in both directions, possibly through different routes. The projection covers airports with at least one route in the import. [GDS WCC](https://neo4j.com/docs/graph-data-science/current/algorithms/wcc/), [GDS SCC](https://neo4j.com/docs/graph-data-science/current/algorithms/strongly-connected-components/)
+
+```cypher
+CALL gds.wcc.stream('openFlightsKm')
+YIELD componentId
+WITH componentId, count(*) AS airports
+RETURN 'weak' AS connectivity, count(*) AS components, max(airports) AS largest
+UNION ALL
+CALL gds.scc.stream('openFlightsKm')
+YIELD componentId
+WITH componentId, count(*) AS airports
+RETURN 'strong' AS connectivity, count(*) AS components, max(airports) AS largest;
+```
+
+The strongly connected partition should have at least as many components as the weakly connected partition. Its largest component can be smaller if some airports can be reached without a return route.
+
+## Advanced · Rank airports with PageRank
+
+Rank airports by the importance of the airports that link to them. Use equal weights because the historical snapshot provides routes rather than flight frequencies. Compare each score with the number of inbound origin airports. [GDS PageRank](https://neo4j.com/docs/graph-data-science/current/algorithms/page-rank/)
+
+```cypher
+CALL gds.pageRank.stream('openFlightsKm', {maxIterations: 100, dampingFactor: 0.85})
+YIELD nodeId, score
+WITH gds.util.asNode(nodeId) AS a, score
+RETURN a.id AS airportId, a.code AS code, a.name AS airport,
+       COUNT { (a)<-[:OF_FLIES_TO]-() } AS inboundOrigins,
+       round(score, 4) AS pageRank
+ORDER BY score DESC, airportId LIMIT 15;
+```
+
+Drop the projection before rebuilding it or after the GDS analyses.
 
 ```cypher
 CALL gds.graph.drop('openFlightsKm');
 ```
+
+## Advanced · Simulate a hub outage
+
+Compare the same origin–destination pairs at baseline, with the busiest eligible hub removed, and with one randomly chosen connected airport removed. Define the hub by the number of outbound routes and keep all selected endpoints available in every scenario. The prefilter on the path removes the failed airport before shortest-path selection. [Cypher shortest-path filters](https://neo4j.com/docs/cypher-manual/current/patterns/shortest-paths/)
+
+```cypher
+WITH [{from: 507, to: 3361}, {from: 3797, to: 340}, {from: 3469, to: 1382}] AS pairs
+WITH pairs, [p IN pairs | p.from] + [p IN pairs | p.to] AS endpoints
+CALL (endpoints) {
+  MATCH (a:OFAirport)
+  WHERE NOT a.id IN endpoints AND EXISTS { (a)-[:OF_FLIES_TO]-() }
+  WITH a, COUNT { (a)-[:OF_FLIES_TO]->() } AS outbound
+  ORDER BY outbound DESC, a.id LIMIT 1
+  RETURN a AS hub
+}
+CALL (endpoints, hub) {
+  MATCH (a:OFAirport)
+  WHERE NOT a.id IN endpoints AND a <> hub AND EXISTS { (a)-[:OF_FLIES_TO]-() }
+  WITH a, rand() AS draw ORDER BY draw LIMIT 1
+  RETURN a AS randomAirport
+}
+UNWIND [{name: 'baseline', excluded: null},
+        {name: 'hub outage', excluded: hub.id},
+        {name: 'random outage', excluded: randomAirport.id}] AS scenario
+UNWIND pairs AS pair
+MATCH (a:OFAirport {id: pair.from}), (b:OFAirport {id: pair.to})
+OPTIONAL MATCH SHORTEST 1
+  (p = (a)-[:OF_FLIES_TO]->{1,5}(b)
+   WHERE scenario.excluded IS NULL OR none(n IN nodes(p) WHERE n.id = scenario.excluded))
+RETURN scenario.name AS scenario, scenario.excluded AS excludedAirportId,
+       a.code AS origin, b.code AS destination, length(p) AS legs
+ORDER BY scenario, origin, destination;
+```
+
+Compare the leg count for each pair across the three scenarios. A null result means no route within five legs under that scenario. An outage can leave the leg count unchanged, increase it, or remove all routes within the bound. Rerun several times to compare the hub outage with several random draws.
 
 ## Reset this demo
 
